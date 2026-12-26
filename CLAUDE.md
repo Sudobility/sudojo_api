@@ -46,11 +46,16 @@ Verified clean 2026-11 (Bun 1.4.2): `typecheck`, `lint`, `format:check`, `test`.
 clients (sudojo_app, _rn, _extension, _bot via @sudobility/sudojo_client or raw fetch)
    │  HTTPS  /api/v1/*   Authorization: Bearer <Firebase ID token>
    ▼
-src/index.ts  Hono app: logger → cors → GET / and /health → encryptSolutionsMiddleware(/api/v1/*)
-   │            → routes. onError → 500 envelope, notFound → 404; exports { port, fetch, idleTimeout: 120 }
+src/app.ts    Hono app: logger → cors → GET / and /health → encryptSolutionsMiddleware(/api/v1/*)
+   │            → routes → MCP server (/mcp, /oauth/*, /.well-known/oauth-*). onError → 500 envelope,
+   │            notFound → 404. Opens no DB, starts no listener.
+src/index.ts  Entry: imports app, runs DB init, shutdown hooks; exports { port, fetch, idleTimeout: 120 }
    ▼
-src/routes/index.ts  mounts 15 routers (levels, techniques, strategies, learning, boards, dailies,
-   │                  challenges, users, solver, examples, practices, play, gamification, ocr, communities)
+src/routes/index.ts  mounts 16 routers (levels, techniques, strategies, learning, boards, dailies,
+   │                  challenges, users, solver, examples, practices, play, gamification, ocr,
+   │                  communities, resources)
+   ├── middleware/verifyToken.ts   THE bearer verifier for all three middlewares below: Firebase ID
+   │                               token, or an MCP access token (mcpat_…) resolved to its user
    ├── middleware/auth.ts          adminMiddleware (token + SITEADMIN_EMAILS) on every admin write
    ├── middleware/firebaseAuth.ts  users/*, play/*, gamification/{stats,history}; rejects anonymous users
    ├── middleware/optionalAuth.ts  solver/solve only; optional token → firebaseUser, gates nothing
@@ -64,32 +69,37 @@ services/firebase.ts     ── @sudobility/auth_service (firebase-admin), initi
 middleware/subscription.ts ── @sudobility/subscription_service (RevenueCat), lazily, only if REVENUECAT_API_KEY set
 ```
 
-Startup: `src/index.ts` calls `initDatabase()` then `initGamificationTables()`. On failure the process exits. Bun starts serving from the default export without waiting for schema init to finish.
+Startup: `src/index.ts` calls `initDatabase()`, `initGamificationTables()`, then `initMcpOAuthTables()`. On failure the process exits. Bun starts serving from the default export without waiting for schema init to finish.
 
 ## Repo Map
 
 ```
 src/
-├── index.ts         # Entry: middleware, health, error/404 handlers, DB init, SIGTERM/SIGINT shutdown
-├── routes/          # 15 Hono routers + index.ts registry (see docs/API.md)
-├── middleware/      # auth, firebaseAuth, optionalAuth, subscription, encryptSolutions
+├── index.ts         # Entry: DB init, SIGTERM/SIGINT shutdown, Bun server export
+├── app.ts           # The Hono app: middleware, health, routes, MCP mount, error/404 handlers
+├── routes/          # 16 Hono routers + index.ts registry (see docs/API.md)
+├── mcp/             # MCP server: index.ts (wiring), tools/ (one ToolSpec per route, one file per router)
+├── middleware/      # verifyToken, auth, firebaseAuth, optionalAuth, subscription, encryptSolutions
 ├── services/        # solver-proxy, ocr-ml-proxy, ocr-paddle, ocr-canvas, firebase
 ├── db/
 │   ├── index.ts     # Lazy client, `db` proxy/getDb(), initDatabase() + initGamificationTables() raw SQL
 │   ├── schema.ts    # Drizzle table defs (kept in sync with the raw SQL BY HAND)
+│   ├── mcp-oauth.ts # MCP OAuth store + initMcpOAuthTables() (mcp_oauth_{clients,requests,tokens})
 │   ├── init.ts / seed-badges.ts   # db:init / db:seed-badges entry points
 ├── schemas/index.ts # All Zod request schemas
 ├── lib/             # env-helper, solution-crypto, localization (i18n keys), ocr-log,
 │                    #   bitmask.ts (bitmask parse/SQL bind/response + types),
 │                    #   levels.ts (technique→level 1-12: THE source of truth)
 └── scripts/         # community seeders
+skills/              # SKILL.md folders zipped into GET /mcp/plugin.zip (must be in the Docker image)
 scripts/             # One-off data scripts: `bun run scripts/<name>.ts`; they write to DATABASE_URL
                      #   (import-*, seed-levels-techniques, populate-*, backfill-board-difficulty,
                      #    verify-technique-levels, reset-*, repairs/, …)
 tests/
 ├── unit/            # env-helper, schemas, bitmask, db-init, boards/bitmask/solver routes over
 │                    #   fake-postgres.ts (stub postgres.js behind a real Drizzle instance)  (bun run test)
-├── *.db.test.ts     # Route tests against a real DB via app.fetch (bun run test:db)
+│                    #   mcp-coverage (route ↔ tool sync), mcp-flow (OAuth sign-in + tool calls, no DB)
+├── *.db.test.ts     # Route tests against a real DB via app.fetch (bun run test:db); mcp.db.test.ts = MCP e2e
 ├── setup.ts         # Unit setup: scrubDatabaseUrl() from @sudobility/test-db-guard
 ├── setup.db.ts      # DB setup: loads .env.test, setupTestDatabase() guard, vi.mock firebase
 └── db-helpers.ts    # setup/cleanup/close, test tokens, getAuthHeaders
@@ -106,6 +116,8 @@ docs/API.md          # Route reference        Dockerfile  # oven/bun:1 → :1-sl
 | `DATABASE_URL` | yes | `db/index.ts`, scripts. Read lazily on first query |
 | `FIREBASE_PROJECT_ID` / `_CLIENT_EMAIL` / `_PRIVATE_KEY` | yes | `services/firebase.ts`, read at **import** time. Importing any route without them throws |
 | `SOLVER_URL` | yes | `solver-proxy.ts`, import time, no default. Scripts default to `http://localhost:8080` |
+| `API_URL` | no | Public origin of this API, for the MCP server's OAuth metadata and plugin download. Derived from the request when unset; set it in production (`https://api.sudojo.com`) |
+| `APP_URL` | no | Web app origin; MCP sign-in sends the user to `<APP_URL>/oauth/authorize`. Default `https://sudojo.com` |
 | `PORT` | no | Default `3000` (Dockerfile EXPOSEs 8010, so set `PORT=8010` in the container) |
 | `SOLVER_TIMEOUT_MS` | no | Default `60000` |
 | `SITEADMIN_EMAILS` | no | Comma-separated admin emails. `ADMIN_EMAILS` is a legacy fallback only if unset |
@@ -129,6 +141,30 @@ docs/API.md          # Route reference        Dockerfile  # oven/bun:1 → :1-sl
 | Optional | `solver/solve` | `optionalAuthMiddleware`: no token OK, valid token sets `firebaseUser`, bad token → 401 `AUTH_TOKEN_INVALID` |
 
 **Hints are deliberately unrestricted.** Every caller (anonymous or free) gets every hint level from `solver/solve` — the owner's decision. The route check was removed in 4e8de9b (Mar 2026); the tier code (`hintAccess.ts`, `maxHintLevel`, `HINT_LEVEL_LIMITS` use) and the daily-limit gate (`accessControl.ts`, `services/access.ts`) were deleted. **Don't reintroduce them as a "fix".** `tests/unit/solver-unrestricted.test.ts` pins this. Clients gate hints themselves via each level's `entitlement` (`blue_belt,red_belt` for 8–10, `red_belt` for 11–12) and `offer_id`. `@sudobility/sudojo_types` still exports `HINT_LEVEL_LIMITS`/`HintAccessDenied*` and clients still handle a 402 `HINT_ACCESS_DENIED` / "Daily limit reached"; the API never sends either.
+
+## MCP server (keep in sync with the API)
+
+This API serves its own MCP server at `/mcp` (`@sudobility/mcp_service`), wired in `src/mcp/index.ts` and mounted in `src/app.ts`. The tools live in `src/mcp/tools/`, one file per router. Each tool wraps one route and calls it in-process with the caller's credential, so a tool can never do more than the route allows.
+
+**Whenever a route is added, changed, or removed, update the MCP server in the same change:**
+
+- New route: add a tool for it in `src/mcp/tools/<router>.ts` (new router: new file, added to `tools/index.ts`).
+- Changed path, parameters, body, or behavior: update the tool's `route`, `input`, and `description`. Tool inputs mirror `src/schemas/index.ts` by hand (shared fields in `tools/shared.ts`); bitmask inputs use `shared.ts`'s `bitmask`, never the route schema, which transforms to a `bigint`.
+- Removed route: remove its tool.
+- If the change affects how the API is used, update `skills/*/SKILL.md` too; those files are what users download from `GET /mcp/plugin.zip`.
+
+`bun run test` enforces this: `tests/unit/mcp-coverage.test.ts` fails when a route has no tool, a tool names a route that no longer exists, or an input field has no description. A route may be listed in that test's `ignore` only with a comment saying why (it is empty today: all 81 routes have a tool).
+
+Other facts:
+
+- Sign-in is OAuth (`/oauth/*`, `/.well-known/oauth-*`): the MCP client sends the user to `APP_URL/oauth/authorize` in `sudojo_app`, which approves with the user's Firebase ID token. The issued access token (`mcpat_…`) is accepted by every auth middleware as that user, because all three import `verifyIdToken` from `src/middleware/verifyToken.ts` (`mcp.wrapVerifyIdToken`). A site admin's MCP token is a site admin.
+- `src/mcp/index.ts` must keep passing the *unwrapped* Firebase verifier to `auth.oauth.verifyIdToken`, so an MCP token cannot approve new connections. It also refuses anonymous (guest) ID tokens: the decoded form of an MCP token has `firebase.sign_in_provider: "mcp"`, so `isAnonymousUser()` could not tell a guest's MCP token from a real account's.
+- A decoded MCP token carries only `uid`, `email`, `email_verified`, `firebase.sign_in_provider`. Don't read other Firebase claims from `c.get("firebaseUser")`.
+- `ADMIN_API_KEY` is not an MCP credential; there is no API-key passthrough.
+- OAuth state lives in `mcp_oauth_{clients,requests,tokens}`, created at boot by `initMcpOAuthTables()` (`src/db/mcp-oauth.ts`), separately from `initDatabase()`. Only token hashes are stored.
+- `GET /mcp/plugin.zip` zips `skills/` with an MCP config; `GET /mcp/info` describes it for the frontend. `.dockerignore` excludes `*.md` and re-includes `skills/**`; keep that exception.
+- Tools see what REST clients see: with `SOLUTION_ENCRYPTION_KEY` set, `solution` in GET results is `enc:…`.
+- `@sudobility/mcp_service` is inlined in both vitest configs like the other service packages.
 
 ## Difficulty Levels
 
@@ -164,8 +200,9 @@ docs/API.md          # Route reference        Dockerfile  # oven/bun:1 → :1-sl
 
 - **One runner, two configs.** `bun run test` (`vitest.config.ts`) excludes `**/*.db.test.ts` so CI can't reach a DB; `bun run test:db` (`vitest.db.config.ts`) collects only those, run by hand (`fileParallelism: false`).
 - **`TEST_DATABASE_URL`, not `DATABASE_URL`.** `tests/setup.db.ts` validates it is exactly `localhost` before assigning `DATABASE_URL`, loads `.env.test` **only** (never `.env`), and never overrides an already-set env var. `.env.test` is gitignored (live creds); `.env.test.example` is the template.
+- A unit test that imports a route or `src/app.ts` must `vi.mock("../../src/services/firebase")` (it needs credentials at import) and set `SOLVER_URL` in `vi.hoisted`; see `tests/unit/mcp-coverage.test.ts`.
 - Only Firebase is mocked via `vi.mock` in `tests/setup.db.ts` (`test-firebase-token` → admin `test@example.com`); hoisted, so factories inline string literals (a const errors "cannot access before initialization"). Keep in sync with `tests/db-helpers.ts`. `solver*.db.test.ts` call a **live solver** at `.env.test`'s `SOLVER_URL`.
-- Both configs inline `@sudobility/auth_service` + `subscription_service` (`server.deps.inline`) — their extensionless ESM imports break Node's resolver.
+- Both configs inline `@sudobility/auth_service` + `mcp_service` + `subscription_service` (`server.deps.inline`) — their extensionless ESM imports break Node's resolver.
 
 ## Deploy
 
@@ -184,7 +221,7 @@ CI (`.github/workflows/ci-cd.yml` → `johnqh/workflows/.../unified-cicd.yml@mai
 
 ## Common Tasks
 
-**Add an endpoint:** handler in `src/routes/<module>.ts` (or new module registered in `src/routes/index.ts`) → Zod schema in `src/schemas/index.ts` + cases in `tests/unit/schemas.test.ts` → apply `adminMiddleware`/`firebaseAuthMiddleware` → add shared types to `@sudobility/sudojo_types` and the path to `sudojo_client`'s endpoint map → update `docs/API.md`.
+**Add an endpoint:** handler in `src/routes/<module>.ts` (or new module registered in `src/routes/index.ts`) → Zod schema in `src/schemas/index.ts` + cases in `tests/unit/schemas.test.ts` → apply `adminMiddleware`/`firebaseAuthMiddleware` → **add its MCP tool in `src/mcp/tools/`** (see "MCP server") → add shared types to `@sudobility/sudojo_types` and the path to `sudojo_client`'s endpoint map → update `docs/API.md`.
 
 **Add a table/column:** Drizzle def in `src/db/schema.ts` (bitmask col = `bigint({ mode: "bigint" })`, name in `BITMASK_FIELDS`, responses through `toBitmaskFields()`) → raw SQL in `src/db/index.ts` after the table's CREATE → `bun run db:init`.
 

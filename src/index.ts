@@ -1,67 +1,22 @@
 /**
  * @fileoverview Sudojo API entry point
  *
- * Sets up the Hono application with middleware, health checks, API routes,
- * global error handling, and graceful shutdown. Initializes the database
- * before accepting requests.
+ * Serves the Hono app assembled in `src/app.ts` (middleware, health checks,
+ * API routes, the MCP server, global error handling), initializes the
+ * database, and handles graceful shutdown.
  */
 
-import { Hono } from "hono";
-import { cors } from "hono/cors";
-import { logger } from "hono/logger";
 import { initDatabase, initGamificationTables, closeDatabase } from "./db";
-import routes from "./routes";
-import {
-  successResponse,
-  errorResponse,
-  type HealthCheckData,
-} from "@sudobility/types";
+import { initMcpOAuthTables } from "./db/mcp-oauth";
 import { getEnv } from "./lib/env-helper";
-import { encryptSolutionsMiddleware } from "./middleware/encryptSolutions";
-
-const app = new Hono();
-
-// Middleware
-app.use("*", logger());
-app.use("*", cors());
-
-// Health check endpoints
-const healthResponse: HealthCheckData = {
-  version: "1.0.0",
-  status: "healthy",
-};
-
-app.get("/", c => c.json(successResponse(healthResponse)));
-app.get("/health", c => c.json(successResponse(healthResponse)));
-
-// Encrypt solution fields in GET responses
-app.use("/api/v1/*", encryptSolutionsMiddleware);
-
-// API routes
-app.route("/api/v1", routes);
-
-/**
- * Global error handler for unhandled exceptions.
- * Catches any errors not handled by route-level try/catch blocks
- * and returns a consistent 500 response.
- */
-app.onError((err, c) => {
-  console.error("Unhandled error:", err);
-  return c.json(errorResponse("Internal server error"), 500);
-});
-
-/**
- * 404 handler for routes that don't match any registered handlers.
- */
-app.notFound(c => {
-  return c.json(errorResponse("Not found"), 404);
-});
+import { app } from "./app";
 
 // Initialize database and start server
 const port = parseInt(getEnv("PORT", "3000")!);
 
 initDatabase()
   .then(() => initGamificationTables())
+  .then(() => initMcpOAuthTables())
   .then(() => {
     console.log(`Server running on http://localhost:${port}`);
   })

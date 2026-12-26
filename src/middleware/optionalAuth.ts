@@ -18,7 +18,7 @@
  */
 
 import type { Context, Next } from "hono";
-import { verifyIdToken } from "../services/firebase";
+import { verifyIdToken } from "./verifyToken";
 import { getEnv } from "../lib/env-helper";
 
 export async function optionalAuthMiddleware(c: Context, next: Next) {

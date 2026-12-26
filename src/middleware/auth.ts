@@ -3,7 +3,8 @@
  */
 
 import type { Context, Next } from "hono";
-import { verifyIdToken, isSiteAdmin } from "../services/firebase";
+import { isSiteAdmin } from "../services/firebase";
+import { verifyIdToken } from "./verifyToken";
 import { errorResponse } from "@sudobility/types";
 
 /**

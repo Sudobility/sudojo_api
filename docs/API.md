@@ -1,6 +1,6 @@
 # sudojo_api Route Reference
 
-Every route the server registers, derived from `src/index.ts` and `src/routes/*.ts`.
+Every route the server registers, derived from `src/app.ts` and `src/routes/*.ts`.
 All API routes live under `/api/v1`; the route modules are mounted in `src/routes/index.ts`.
 
 ## Conventions
@@ -54,6 +54,7 @@ All API routes live under `/api/v1`; the route modules are mounted in `src/route
 | GET | `/communities` | Public | `?language=` |
 | GET | `/communities/:uuid` | Public | |
 | POST / PUT / DELETE | `/communities[/:uuid]` | Admin | `communityCreateSchema` / `communityUpdateSchema` |
+| GET | `/resources/data` | Public | `?lang=` (default `en`). `{ sections }` forwarded from the central Sudobility API for app `sudojo`; not enveloped; `{ sections: [] }` when that call fails |
 
 ## Technique bitmasks
 
@@ -148,6 +149,21 @@ Badge definitions only exist after `bun run db:seed-badges`; awards are skipped 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
 | POST | `/ocr/extract` | Public | Body `{ image }` (base64 or data URL). If `OCR_ML_URL` is set, POSTs `{ image, min_clues: 17 }` to `${OCR_ML_URL}/v1/ocr` (`sudojo_ocr_ml`); an ML 422 → 400 "not enough digits". Any other ML failure falls back to Tesseract through `@sudobility/sudojo_ocr`. Fewer than 17 clues → 400 |
+
+## MCP server
+
+Mounted at the app root by `src/app.ts` from `@sudobility/mcp_service` (wiring in `src/mcp/index.ts`). These are not `/api/v1` routes and have no MCP tools of their own; every route above has exactly one tool in `src/mcp/tools/` (`GET /` and `GET /health` share `check_api_health`).
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/mcp` | The MCP endpoint (Streamable HTTP, stateless). 401 with a `WWW-Authenticate` pointer to the OAuth metadata unless the bearer token is an MCP access token |
+| GET | `/mcp/info` | `{ name, title, mcp_url, plugin_url, auth: "oauth", tool_count, skills, install }` for the frontend |
+| GET | `/mcp/plugin.zip` | Claude plugin: `skills/` plus an MCP config pointing at this API |
+| GET | `/.well-known/oauth-protected-resource[/mcp]`, `/.well-known/oauth-authorization-server` | OAuth discovery |
+| GET / POST | `/oauth/authorize`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` | OAuth 2.1 for MCP clients; `/oauth/authorize` redirects to `<APP_URL>/oauth/authorize?request_id=…` |
+| GET / POST | `/oauth/requests/:id`, `…/approve`, `…/deny` | Called by the web app's approval page; `approve` needs a real (non-anonymous) Firebase ID token |
+
+An MCP access token (`mcpat_…`) is accepted as `Authorization: Bearer` by every `/api/v1` route as the user who approved it (`src/middleware/verifyToken.ts`).
 
 ## Known gotchas
 

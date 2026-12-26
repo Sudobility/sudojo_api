@@ -1,6 +1,6 @@
 {
   "name": "sudojo_api",
-  "version": "1.0.192",
+  "version": "1.0.193",
   "module": "src/index.ts",
   "type": "module",
   "private": true,
@@ -39,6 +39,7 @@
     "@hono/zod-validator": "~0.7.6",
     "@napi-rs/canvas": "~0.1.100",
     "@sudobility/auth_service": "^1.1.37",
+    "@sudobility/mcp_service": "^0.1.0",
     "@sudobility/resources_service": "^0.1.6",
     "@sudobility/subscription_service": "^1.0.39",
     "@sudobility/sudojo_ocr": "^1.1.64",
