@@ -1,6 +1,6 @@
 {
   "name": "sudojo_api",
-  "version": "1.0.193",
+  "version": "1.0.194",
   "module": "src/index.ts",
   "type": "module",
   "private": true,
@@ -40,7 +40,7 @@
     "@napi-rs/canvas": "~0.1.100",
     "@sudobility/auth_service": "^1.1.37",
     "@sudobility/mcp_service": "^0.1.0",
-    "@sudobility/resources_service": "^0.1.6",
+    "@sudobility/resources_service": "^0.1.7",
     "@sudobility/subscription_service": "^1.0.39",
     "@sudobility/sudojo_ocr": "^1.1.64",
     "@sudobility/sudojo_types": "^1.2.87",

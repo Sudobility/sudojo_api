@@ -9,7 +9,7 @@
         "@napi-rs/canvas": "~0.1.100",
         "@sudobility/auth_service": "^1.1.37",
         "@sudobility/mcp_service": "^0.1.0",
-        "@sudobility/resources_service": "^0.1.6",
+        "@sudobility/resources_service": "^0.1.7",
         "@sudobility/subscription_service": "^1.0.39",
         "@sudobility/sudojo_ocr": "^1.1.64",
         "@sudobility/sudojo_types": "^1.2.87",
@@ -254,7 +254,7 @@
 
     "@sudobility/mcp_service": ["@sudobility/mcp_service@0.1.0", "https://npm.pkg.github.com/download/@sudobility/mcp_service/0.1.0/bade3be05c8045e2bafb2b7cec5d09d2f6fa403f", { "dependencies": { "@modelcontextprotocol/sdk": "~1.30.0" }, "peerDependencies": { "hono": "^4.0.0", "zod": "^3.25.0 || ^4.0.0" } }, "sha512-jGAY0Q1DZ9Ii4Z0q/uqfaTulxfm0SrbHWMB687/DxBZQp2jWOYzHjiyHo41sPRrhM5Nl3m6rLDzJT2U0IJPK7Q=="],
 
-    "@sudobility/resources_service": ["@sudobility/resources_service@0.1.6", "https://npm.pkg.github.com/download/@sudobility/resources_service/0.1.6/2079a42763a67645ea2d4dcffa9c3ad1fa77c87e", { "peerDependencies": { "@sudobility/types": "^1.11.3", "drizzle-orm": ">=0.44.0" } }, "sha512-eTYy1vLnKkD6eAO1yt381l+X4QZDM603O403+OWTF37IKwL4MbZ4iYUeMt/Orwuy4y4boAutiTGzZNGi/j3UmA=="],
+    "@sudobility/resources_service": ["@sudobility/resources_service@0.1.7", "https://npm.pkg.github.com/download/@sudobility/resources_service/0.1.7/7544985d8de226ac1911b5e6e361e0e587837a78", { "peerDependencies": { "@sudobility/types": "^1.11.3", "drizzle-orm": ">=0.44.0" } }, "sha512-pXno5IRj3YyXpK15IzExxtHGTeaMexlOCmXx5M3dViaNkJDlS38LbAFqJe2j2l9bGx8NigUmADdLXjivVMGwWQ=="],
 
     "@sudobility/subscription_service": ["@sudobility/subscription_service@1.0.39", "https://npm.pkg.github.com/download/@sudobility/subscription_service/1.0.39/acc7ec51c8ae2fd6b3c2fe084f8c6834480ecc8e", {}, "sha512-I20BDRdeC8CF7BLAIebNnN9H7b20U8wUu02n7IyhVQ0g8IygbLPd8I05NCEMvDRaQLi9C984fbh02qoFtUCxBw=="],
 
